@@ -33,16 +33,54 @@ const TAU = Math.PI * 2;
 class Part {
   constructor(material) { this.material = material; this.P = []; this.UV = []; this.I = []; }
   // grid of rows x cols points from f(i, j) -> [x,y,z]; wrap closes the columns into a tube
-  grid(rows, cols, f, { wrap = true, flip = false } = {}) {
+  grid(rows, cols, f, { wrap = true, flip = false, auto = true } = {}) {
     const base = this.P.length / 3;
     for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
       const p = f(i, j); this.P.push(p[0], p[1], p[2]);
       this.UV.push(j / cols, i / (rows - 1));
     }
     const jn = wrap ? cols : cols - 1;
+    const start = this.I.length;
     for (let i = 0; i < rows - 1; i++) for (let j = 0; j < jn; j++) {
       const a = base + i * cols + j, b = base + i * cols + ((j + 1) % cols), c = a + cols, d = b + cols;
       if (flip) this.I.push(a, b, c, b, d, c); else this.I.push(a, c, b, b, c, d);
+    }
+    // Make every wrapped tube face outwards whatever the direction it was built in:
+    // normals should point away from the tube's own centre, on average.
+    if (wrap && auto) {
+      let cx = 0, cy = 0, cz = 0; const n = rows * cols;
+      for (let k = 0; k < n; k++) { cx += this.P[(base + k) * 3]; cy += this.P[(base + k) * 3 + 1]; cz += this.P[(base + k) * 3 + 2]; }
+      cx /= n; cy /= n; cz /= n;
+      let score = 0;
+      for (let k = start; k < this.I.length; k += 3) {
+        const a = this.I[k] * 3, b = this.I[k + 1] * 3, c = this.I[k + 2] * 3, P = this.P;
+        const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        // measure outwards in the horizontal plane of the tube (ignore the tube's own axis drift)
+        const mx = (P[a] + P[b] + P[c]) / 3 - cx, mz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3 - cz, my = (P[a + 1] + P[b + 1] + P[c + 1]) / 3 - cy;
+        score += nx * mx + ny * my + nz * mz;
+      }
+      if (score < 0) for (let k = start; k < this.I.length; k += 3) { const t = this.I[k + 1]; this.I[k + 1] = this.I[k + 2]; this.I[k + 2] = t; }
+    }
+    return this;
+  }
+  // thin tube along a polyline: topstitch lines, seams. Sits on the cloth surface.
+  tube(pts, r = 0.0008, sides = 5) {
+    const base = this.P.length / 3;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const l = Math.hypot(...d) || 1; d = d.map((v) => v / l);
+      const [u, w] = tubeFrame(d);
+      for (let j = 0; j < sides; j++) {
+        const th = (j / sides) * TAU, c = Math.cos(th) * r, sn = Math.sin(th) * r;
+        this.P.push(pts[i][0] + u[0] * c + w[0] * sn, pts[i][1] + u[1] * c + w[1] * sn, pts[i][2] + u[2] * c + w[2] * sn);
+        this.UV.push(j / sides, i / (n - 1));
+      }
+    }
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < sides; j++) {
+      const a = base + i * sides + j, b = base + i * sides + ((j + 1) % sides), c = a + sides, d = b + sides;
+      this.I.push(a, c, b, b, c, d);
     }
     return this;
   }
@@ -82,13 +120,13 @@ function waves(seed, n, fmin, fmax) {
     return { d: [Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)], f: mix(fmin, fmax, rnd()), o: rnd() * TAU };
   });
 }
-function drape(part, amp, seed) {
+function drape(part, amp, seed, folds = null) {
   const W = waves(seed, 8, 8, 30);
   const P = part.P, N = normals(P, part.I);
   for (let v = 0; v < P.length; v += 3) {
     let s = 0;
     for (const w of W) s += Math.sin((P[v] * w.d[0] + P[v + 1] * w.d[1] + P[v + 2] * w.d[2]) * w.f + w.o);
-    const a = amp(P[v], P[v + 1], P[v + 2]) * s / W.length;
+    const a = amp(P[v], P[v + 1], P[v + 2]) * s / W.length + (folds ? folds(P[v], P[v + 1], P[v + 2]) : 0);
     P[v] += N[v] * a; P[v + 1] += N[v + 1] * a; P[v + 2] += N[v + 2] * a;
   }
 }
@@ -150,7 +188,7 @@ function tee(spec, opts = {}) {
   const sleeveR = cm(spec.SLV_OPEN) / Math.PI;
   const armR = (shoulderY - armY) * 0.52;
   const sleeves = new Part('fabric');
-  const bands = new Part('band');
+  const bands = new Part('fabric');
   let right = null;
   for (const side of [-1, 1]) {
     const A = [side * (shoulderX - 0.06), shoulderY - armR * 1.08, 0.0];
@@ -169,10 +207,10 @@ function tee(spec, opts = {}) {
     // 2 cm coverstitched hem: outer band then an inner fold
     bands.grid(4, R, (i, j) => {
       const th = (j / R) * TAU;
-      if (i === 0) return ring(1 - 0.02 / L, th, sleeveR + 0.0015);
-      if (i === 1) return ring(1, th, sleeveR + 0.0015);
-      if (i === 2) return ring(1, th, sleeveR - 0.0015);
-      return ring(1 - 0.025 / L, th, sleeveR - 0.002);
+      if (i === 0) return ring(1 - 0.02 / L, th, sleeveR + 0.0025);
+      if (i === 1) return ring(1, th, sleeveR + 0.0025);
+      if (i === 2) return ring(1, th, sleeveR - 0.0025);
+      return ring(1 - 0.025 / L, th, sleeveR - 0.003);
     }, { flip });
     if (side > 0) right = { A, d, L, u, w };
   }
@@ -180,7 +218,7 @@ function tee(spec, opts = {}) {
   bands.grid(4, COLS, (i, j) => {
     const [ux, uz] = se(1, 1, (j / COLS) * TAU);
     const y = [0.02, 0, 0, 0.025][i];
-    const off = i < 2 ? 0.0016 : -0.0016;
+    const off = i < 2 ? 0.0026 : -0.0026;
     return [ux * (halfW(y) + off), y, uz * (depth(y) + off) + 0.004];
   });
   // 1x1 rib neckband, 2 cm, following the neck opening and folding inside
@@ -195,8 +233,26 @@ function tee(spec, opts = {}) {
   };
   rib.grid(4, NR, (i, k) => [neckPt(k, 0.02, -0.0006), neckPt(k, 0, -0.0006), neckPt(k, 0, 0.002), neckPt(k, 0.022, 0.003)][i]);
 
-  drape(body, (x, y) => 0.0022 * (1 + 0.9 * sstep(0.22, 0, y)) * (1 - sstep(armY, top, y) * 0.6), 11);
-  drape(sleeves, () => 0.0016, 5);
+  // hanging folds: soft vertical drapes under the chest, pulled diagonals into the underarm, hem ripples
+  const teeFolds = (x, y, z) => {
+    const ax = Math.abs(x), front = z > 0 ? 1 : 0.7;
+    const hang = Math.sin(x * 58 + Math.sin(y * 9 + z * 5) * 1.4) * 0.0019 * sstep(armY + 0.02, armY - 0.14, y) * sstep(0.0, 0.14, y);
+    const pull = Math.sin((y * 0.75 + ax * 0.9) * 120 + z * 8) * 0.0017 * Math.exp(-(((y - armY + 0.03) / 0.07) ** 2)) * sstep(halfChest * 0.5, halfChest, ax);
+    const hem = Math.sin(x * 80 + y * 20) * 0.0016 * sstep(0.09, 0, y);
+    return (hang + pull + hem) * front;
+  };
+  drape(body, (x, y) => 0.0022 * (1 + 0.9 * sstep(0.22, 0, y)) * (1 - sstep(armY, top, y) * 0.6), 11, teeFolds);
+  drape(sleeves, () => 0.0016, 5, (x, y, z) => Math.sin((Math.abs(x) * 0.6 + y) * 110 + z * 14) * 0.0013);
+
+  // stitching: tone-on-tone thread, a hair above the cloth
+  const th2 = new Part('thread');
+  const ringAt = (yy, off, n = 140) => Array.from({ length: n + 1 }, (_, j) => { const [ux, uz] = se(1, 1, (j / n) * TAU); return [ux * (halfW(yy) + off), yy, uz * (depth(yy) + off) + 0.004]; });
+  th2.tube(ringAt(0.0165, 0.0036), 0.0007); th2.tube(ringAt(0.0215, 0.0036), 0.0007);          // hem coverstitch, two rows
+  for (const side of [-1, 1]) {                                                                    // side seams
+    th2.tube(Array.from({ length: 30 }, (_, i) => { const yy = 0.02 + (armY - 0.02) * i / 29; return [side * (halfW(yy) + 0.0015), yy, 0.004]; }), 0.0009);
+  }
+  th2.tube(Array.from({ length: 81 }, (_, k) => neckPt(k, 0.0235, -0.0004)), 0.0007);            // neckband topstitch
+
 
   const chestY = armY - 0.025;
   const eC = [right.A[0] + right.d[0] * right.L, right.A[1] + right.d[1] * right.L, 0];
@@ -211,7 +267,7 @@ function tee(spec, opts = {}) {
     { code: 'NECK_W', measured_cm: spec.NECK_W, a: [-neckX, top + 0.006, 0.0], b: [neckX, top + 0.006, 0.0] },
     { code: 'NECK_DROP_F', measured_cm: +(spec.NECK_DROP_F + (opts.neckError || 0)).toFixed(1), a: [0, top, depth(top) * 0.92 + 0.012], b: [0, top - frontDrop, depth(top) * 0.92 + 0.012] },
   ];
-  return { parts: [body, sleeves, bands, rib], poms };
+  return { parts: [body, sleeves, bands, rib, th2], poms };
 }
 
 // ---------- Chino trousers ----------
@@ -259,19 +315,28 @@ function trousers(spec, opts = {}) {
   const seat = new Part('fabric');
   const seatBottom = crotchY;
   const SC = 128;
-  seat.grid(40, SC, (i, j) => {
-    const y = mix(seatBottom, waistY - 0.038, (i / 39) ** 0.85);
-    const th = (j / SC) * TAU;
+  // point on the seat surface at height y, angle th (0 = front centre, pi/2 = right side)
+  const seatPoint = (y, th) => {
     const t = sstep(waistY - 0.038, hipY, y);
     const [sx, sz] = se(mix(wa, ha, t), mix(wb, hb, t), th, 2.25);
     const seatFull = sz < 0 ? 1 + 0.07 * Math.sin(Math.PI * clamp((waistY - y) / (waistY - seatBottom), 0, 1)) : 1;
     let x = sx, z = sz * seatFull;
     const k = sstep(hipY - 0.01, seatBottom, y);
     if (k > 0) {
-      const rl = legsRadius(y, th), rs = Math.hypot(x, z);
-      const r = mix(rs, rl, k);
+      const rl = legsRadius(y, th), rs = Math.hypot(x, z), r = mix(rs, rl, k);
       x = Math.sin(th) * r; z = Math.cos(th) * r;
     }
+    return [x, z];
+  };
+  // front surface height z at a given x (bisection on the angle): used to lay fly and pocket lines on the cloth
+  const frontZ = (y, x) => {
+    const sg = x < 0 ? -1 : 1; let lo = 0, hi = Math.PI / 2;
+    for (let it = 0; it < 24; it++) { const m = (lo + hi) / 2; if (Math.abs(seatPoint(y, m)[0]) < Math.abs(x)) lo = m; else hi = m; }
+    return seatPoint(y, sg * (lo + hi) / 2)[1];
+  };
+  seat.grid(40, SC, (i, j) => {
+    const y = mix(seatBottom, waistY - 0.038, (i / 39) ** 0.85);
+    const [x, z] = seatPoint(y, (j / SC) * TAU);
     return [x, y, z + 0.005];
   });
   // crotch gusset: closes the seat between the legs, just above the crotch point
@@ -279,7 +344,7 @@ function trousers(spec, opts = {}) {
   crotch.grid(6, SC, (i, j) => {
     const th = (j / SC) * TAU; const r = legsRadius(seatBottom, th) * (1 - i / 5);
     return [Math.sin(th) * r, seatBottom + 0.004 * (i / 5), Math.cos(th) * r + 0.005];
-  }, { flip: true });
+  }, { flip: true, auto: false });
   // waistband: 4 cm, slightly proud, with the inner facing showing at the top edge
   const band = new Part('band');
   band.grid(4, 112, (i, j) => {
@@ -304,14 +369,11 @@ function trousers(spec, opts = {}) {
     trim.box([x, waistY - 0.02, z + 0.004], 0.005, 0.024, 0.0022, ang);
   }
   const fly = new Part('fabric');
-  fly.grid(16, 6, (i, j) => {
-    const s = i / 15;
-    const y = mix(waistY - 0.04, crotchY + 0.045, s);
-    const curve = sstep(0.62, 1, s);
-    const x = mix(-0.003, 0.034 * (1 - curve * 0.85), j / 5);
-    const t = sstep(waistY - 0.038, hipY, y);
-    const z = mix(wb, hb, t) * Math.sqrt(Math.max(0, 1 - (x / mix(wa, ha, t)) ** 2)) ** (2 / 2.25) + 0.0032;
-    return [x, y, z + 0.004];
+  const flyX = (s, j) => mix(-0.003, 0.034 * (1 - sstep(0.62, 1, s) * 0.85), j / 5);
+  const flyY = (s) => mix(waistY - 0.04, crotchY + 0.045, s);
+  fly.grid(18, 6, (i, j) => {
+    const s = i / 17, x = flyX(s, j), y = flyY(s) + (j / 5) * 0.012 * sstep(0.62, 1, s);
+    return [x, y, frontZ(y, x) + 0.0075];
   }, { wrap: false });
   for (const side of [-1, 1]) {
     for (const dy of [0, 0.009]) {
@@ -328,8 +390,28 @@ function trousers(spec, opts = {}) {
   }, { flip: true });
 
   const amp = (x, y) => 0.0013 + 0.002 * sstep(crotchY - 0.02, crotchY - 0.12, y) * sstep(0.28, 0.42, y) + 0.0028 * sstep(0.13, 0, y);
-  drape(legs, amp, 23);
-  drape(seat, amp, 23);
+  // folds: cloth stacking above the hem, whiskers radiating from the crotch, soft knee creases
+  const legFolds = (x, y, z) => {
+    const sd = x < 0 ? -1 : 1, lx = x - sd * legC(Math.min(y, crotchY)), ang = Math.atan2(lx, z);
+    const stack = Math.sin(y * 92 + ang * 2.2) * 0.0024 * sstep(0.2, 0.02, y);
+    const whisk = Math.sin((y * 0.9 + lx * sd * 1.6) * 125 + z * 6) * 0.0016 * Math.exp(-(((y - crotchY + 0.07) / 0.07) ** 2)) * (z > 0 ? 1 : 0.6);
+    const knee = Math.sin(y * 70 + z * 20) * 0.0013 * Math.exp(-(((y - kneeY) / 0.07) ** 2)) * (z < 0 ? 1.4 : 0.8);
+    return stack + whisk + knee;
+  };
+  drape(legs, amp, 23, legFolds);
+  drape(seat, amp, 23, legFolds);
+
+  // stitching
+  const th2 = new Part('thread');
+  const bandRing = (yy, off) => Array.from({ length: 113 }, (_, j) => { const [x, z] = se(wa + off, wb + off, (j / 112) * TAU, 2.25); return [x, yy, z + 0.004]; });
+  th2.tube(bandRing(waistY - 0.004, 0.0044), 0.0007); th2.tube(bandRing(waistY - 0.0365, 0.0044), 0.0007);          // waistband topstitch
+  th2.tube(Array.from({ length: 24 }, (_, i) => { const s = i / 23, y = flyY(s) + 0.012 * sstep(0.62, 1, s), x = flyX(s, 5); return [x + 0.003, y, frontZ(y, x) + 0.0105]; }), 0.0007); // fly J-stitch
+  for (const sd of [-1, 1]) {
+    th2.tube(Array.from({ length: 20 }, (_, i) => { const u = i / 19, y = mix(waistY - 0.046, waistY - 0.2, u), x = sd * mix(wa * 0.6, ha * 0.99, u ** 1.2); return [x, y, frontZ(y, x) + 0.0042]; }), 0.0007); // slant pocket opening
+    th2.tube(Array.from({ length: 40 }, (_, i) => { const y = 0.026 + (waistY - 0.05) * i / 39; return y < crotchY ? [sd * (legC(y) + legR(y) * 1.003), y, 0.005] : [seatPoint(y, sd * Math.PI / 2)[0] * 1.002, y, 0.005]; }), 0.0008); // side seams
+    th2.tube(Array.from({ length: 30 }, (_, i) => { const y = 0.026 + (crotchY - 0.04) * i / 29; return [sd * (legC(y) - legR(y) * 1.003), y, 0.005]; }), 0.0007); // inseams
+    for (const hy of [0.026, 0.0305]) th2.tube(Array.from({ length: 49 }, (_, j) => { const q = (j / 48) * TAU, r = legR(hy) + 0.0012; return [sd * legC(hy) + Math.sin(q) * r, hy, Math.cos(q) * r * 0.92 + 0.005]; }), 0.0006); // hem stitching
+  }
 
   const poms = [
     { code: 'WAIST', measured_cm: spec.WAIST, a: [-wa - 0.004, waistY - 0.02, wb * 0.5], b: [wa + 0.004, waistY - 0.02, wb * 0.5] },
@@ -340,7 +422,7 @@ function trousers(spec, opts = {}) {
     { code: 'KNEE', measured_cm: spec.KNEE, a: [legC(kneeY) - kneeR, kneeY, kneeR * 0.75], b: [legC(kneeY) + kneeR, kneeY, kneeR * 0.75] },
     { code: 'LEG_OPEN', measured_cm: spec.LEG_OPEN, a: [legX1 - hemR, 0.004, hemR * 0.75], b: [legX1 + hemR, 0.004, hemR * 0.75] },
   ];
-  return { parts: [legs, seat, crotch, band, trim, fly, button], poms };
+  return { parts: [legs, seat, crotch, band, trim, fly, button, th2], poms };
 }
 
 // ---------- write GLB ----------
@@ -351,7 +433,7 @@ async function build(name, g) {
   for (const p of g.parts) (byMat[p.material] ||= []).push(p);
   const mesh = doc.createMesh(name);
   let tris = 0;
-  const look = { fabric: [0.82, 0.9], band: [0.82, 0.92], rib: [0.82, 0.95], trim_button: [0.55, 0.5] };
+  const look = { thread: [0.9, 0.6], fabric: [0.82, 0.9], band: [0.82, 0.92], rib: [0.82, 0.95], trim_button: [0.55, 0.5] };
   for (const [mat, parts] of Object.entries(byMat)) {
     const P = [], UV = [], I = [];
     for (const p of parts) { const base = P.length / 3; P.push(...p.P); UV.push(...p.UV); for (const i of p.I) I.push(i + base); }

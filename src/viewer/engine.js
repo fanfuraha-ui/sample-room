@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { fabricTexture } from './fabrics.js';
 
 export class GarmentViewer {
@@ -29,7 +30,7 @@ export class GarmentViewer {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.15;
+    r.toneMappingExposure = 0.9;
     host.appendChild(r.domElement);
     r.domElement.className = 'gv-canvas';
 
@@ -39,11 +40,26 @@ export class GarmentViewer {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, minDistance: 0.35, maxDistance: 4.5, enablePan: true, screenSpacePanning: true });
     this.controls.addEventListener('change', () => this.requestRender());
 
-    // Light like a sample room: soft overhead fill, a warm key from front-left, a cool rim.
-    this.scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8a8378, 1.25));
-    const key = new THREE.DirectionalLight(0xfff3e2, 2.1); key.position.set(-1.6, 2.4, 2.2); this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0xdfe8ff, 1.2); rim.position.set(1.8, 1.2, -2.0); this.scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(1.5, 0.2, 2.0); this.scene.add(fill);
+    // Light like a photo studio: a softbox environment for reflections and sheen, one soft
+    // shadow-casting key light so folds and seams read as depth, a cool rim to separate
+    // the garment from the backdrop.
+    const pm = new THREE.PMREMGenerator(r);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.38;
+    pm.dispose();
+    this.scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8a8378, 0.12));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    const key = (this.key = new THREE.DirectionalLight(0xfff1de, 2.8));
+    key.position.set(-1.4, 2.2, 2.0);
+    key.castShadow = true;
+    const q = (window.innerWidth < 700 || window.devicePixelRatio < 1.5) ? 1024 : 2048;
+    key.shadow.mapSize.set(q, q);
+    Object.assign(key.shadow.camera, { left: -0.8, right: 0.8, top: 1.1, bottom: -0.3, near: 0.5, far: 6 });
+    key.shadow.bias = -0.0006; key.shadow.normalBias = 0.007; key.shadow.radius = 5;
+    this.scene.add(key, key.target);
+    const rim = new THREE.DirectionalLight(0xdfe8ff, 1.3); rim.position.set(1.8, 1.2, -2.0); this.scene.add(rim);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.18); fill.position.set(1.5, 0.2, 2.0); this.scene.add(fill);
 
     this.root = new THREE.Group();
     this.scene.add(this.root);
@@ -103,9 +119,10 @@ export class GarmentViewer {
     this.model.traverse((o) => {
       if (!o.isMesh) return;
       this.meshes.push(o);
+      o.castShadow = true; o.receiveShadow = true;
       const name = (o.material?.name || '').toLowerCase();
       // fabric* = main body fabric; trim* keeps its own look; anything else (rib, band) is self-coloured
-      o.userData.role = name.startsWith('fabric') ? 'fabric' : name.startsWith('trim') ? 'trim' : 'band';
+      o.userData.role = name.startsWith('fabric') ? 'fabric' : name.startsWith('trim') ? 'trim' : name.startsWith('thread') ? 'thread' : 'band';
       o.userData.original = o.material;
     });
     // Centre on the floor line, keep model units (metres) so measurements stay true.
@@ -155,11 +172,18 @@ export class GarmentViewer {
     for (const m of this.meshes) {
       const role = m.userData.role;
       if (role === 'trim') continue;
+      if (role === 'thread') {
+        const tm = m.userData.thread || (m.userData.thread = new THREE.MeshPhysicalMaterial({ roughness: 0.55, sheen: 1, sheenRoughness: 0.3 }));
+        tm.color.set(this.color).lerp(new THREE.Color('#ffffff'), 0.18);
+        tm.sheenColor.set('#ffffff'); m.material = tm; m.castShadow = false;
+        continue;
+      }
       const mat = m.userData.cloth || (m.userData.cloth = clothMaterial());
       mat.color.set(this.color);
       mat.sheenColor.set(this.color).lerp(new THREE.Color('#ffffff'), 0.45);
       mat.map = role === 'band' ? bandTex : tex;
-      mat.userData.uScale.value = role === 'band' ? 22 : 18;
+      mat.userData.uScale.value = role === 'band' ? 22 : this.fabricKind === 'twill' ? 26 : 18;
+      mat.userData.uBump.value = this.fabricKind === 'twill' ? 3.2 : 2.2;
       mat.needsUpdate = true;
       m.material = mat;
     }
@@ -270,16 +294,21 @@ export class GarmentViewer {
 
   _addShadow() {
     if (this.shadow) this.root.remove(this.shadow);
+    const sz = this.size;
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.ShadowMaterial({ opacity: 0.16 }));
+    this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = -0.002; this.shadow.receiveShadow = true;
+    this.root.add(this.shadow);
+    // soft contact blob under the hem so the garment does not float
     const cv = document.createElement('canvas'); cv.width = cv.height = 128;
     const g = cv.getContext('2d');
     const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-    grd.addColorStop(0, 'rgba(40,32,20,0.35)'); grd.addColorStop(1, 'rgba(40,32,20,0)');
+    grd.addColorStop(0, 'rgba(40,32,20,0.28)'); grd.addColorStop(1, 'rgba(40,32,20,0)');
     g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-    const t = new THREE.CanvasTexture(cv);
-    const s = this.size;
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.1, s.z * 2.6), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
-    this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = -0.03;
-    this.root.add(this.shadow);
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(sz.x * 1.05, sz.z * 2.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+    this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = -0.004;
+    this.root.add(this.blob);
+    this.key.target.position.set(0, sz.y * 0.5, 0);
+    this.key.position.set(-sz.x * 0.7, sz.y * 2.6 + 0.4, sz.y * 1.3);
   }
 
   snapshot(type = 'image/webp', q = 0.82) {
@@ -305,24 +334,48 @@ export class GarmentViewer {
 // Cloth: physical material with sheen; fabric texture projected from three sides
 // (triplanar) so any model works, with or without UVs. Inside of the garment is darker.
 function clothMaterial() {
-  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.88, metalness: 0, sheen: 0.7, sheenRoughness: 0.55, side: THREE.DoubleSide });
+  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.9, metalness: 0, sheen: 1, sheenRoughness: 0.4, side: THREE.DoubleSide, envMapIntensity: 0.9 });
   mat.userData.uScale = { value: 18 };
+  mat.userData.uBump = { value: 2.2 };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTexScale = mat.userData.uScale;
+    sh.uniforms.uBump = mat.userData.uBump;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTriPos = position;\nvTriN = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriN;\nuniform float uTexScale;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vTriPos;
+varying vec3 vTriN;
+uniform float uTexScale;
+uniform float uBump;
+float srH = 0.5;
+vec3 srPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
+  vec3 vSigmaX = normalize(dFdx(surf_pos.xyz));
+  vec3 vSigmaY = normalize(dFdy(surf_pos.xyz));
+  vec3 R1 = cross(vSigmaY, surf_norm);
+  vec3 R2 = cross(surf_norm, vSigmaX);
+  float fDet = dot(vSigmaX, R1) * faceDirection;
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  return normalize(abs(fDet) * surf_norm - vGrad);
+}`)
       .replace('#include <map_fragment>', `
 #ifdef USE_MAP
   vec3 tw = pow(abs(normalize(vTriN)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
   vec4 tex = texture2D(map, vTriPos.zy * uTexScale) * tw.x
            + texture2D(map, vTriPos.xz * uTexScale) * tw.y
            + texture2D(map, vTriPos.xy * uTexScale) * tw.z;
-  diffuseColor *= tex;
+  srH = dot(tex.rgb, vec3(0.3333));
+  // large-scale dye / pile variation so flat areas are not perfectly uniform
+  float lowv = 0.5 + 0.5 * sin(vTriPos.x * 31.0 + sin(vTriPos.y * 23.0) * 2.0) * sin(vTriPos.z * 27.0 + vTriPos.y * 9.0);
+  diffuseColor.rgb *= mix(0.93, 1.04, lowv);
+  diffuseColor *= vec4(mix(vec3(1.0), tex.rgb, 0.85), 1.0);
 #endif
-  if (!gl_FrontFacing) diffuseColor.rgb *= 0.55;`);
+  if (!gl_FrontFacing) diffuseColor.rgb *= 0.5;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+#ifdef USE_MAP
+  normal = srPerturb(-vViewPosition, normal, vec2(dFdx(srH), dFdy(srH)) * uBump, faceDirection);
+#endif`);
   };
   return mat;
 }

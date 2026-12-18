@@ -1,4 +1,4 @@
-<!doctype html><html><body style="margin:0;background:transparent">
+<!doctype html><html><body style="margin:0;background:radial-gradient(ellipse at 50% 38%, #fbf8f1 0%, #ece6d9 70%, #e3dccc 100%)">
 <div id="v" style="width:100vw;height:100vh;position:relative"></div>
 <script type="module">
 import { GarmentViewer } from '../src/viewer/engine.js';
@@ -9,5 +9,6 @@ await v.load('/models/' + (q.get('m') || 'tee-v1') + '.glb');
 v.setLook({ color: q.get('c') || '#a9aaa8', fabric: q.get('f') || 'jersey' });
 if (q.get('view')) v.frame(q.get('view'));
 if (q.get('z')) { v.camera.position.lerp(v.controls.target, +q.get('z')); v.controls.update(); }
+if (q.get('front')) { v.meshes.forEach(m => { m.material.side = 0; m.material.needsUpdate = true; }); v.requestRender(); }
 window.ready = true;
 </script></body></html>

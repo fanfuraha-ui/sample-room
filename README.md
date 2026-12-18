@@ -23,7 +23,7 @@ src/
   lib/limits.js           File size, triangle and texture limits
   data/store.js           Data layer (demo mode: localStorage + IndexedDB)
   data/seed.js            Demo exporter, buyer, T-shirt and chino tech packs, history
-public/models/            4 demo models (T-shirt v1/v2, chino v1/v2), 111–132 KB each
+public/models/            4 demo models (T-shirt v1/v2, chino v1/v2), 135–169 KB each
 public/posters/           Still images shown before 3D loads
 scripts/make-garments.mjs Builds the demo models from the spec sheets (stands in for the 3D artist)
 supabase/migrations/      Schema, row-level security, buyer-link functions, storage buckets
