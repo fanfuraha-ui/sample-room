@@ -82,7 +82,7 @@ st.append(P('Known limits of this build', 'h2'))
 st.extend(bullets([
     'Demo data lives in each browser: two people on two devices (even on the live site) do not see each other\u2019s changes until step 3.',
     'Times in demo mode come from the browser clock; in Supabase they come from the server (that is the audit-grade one).',
-    'The demo garments were built by a script from the spec sheets, so their 3D values match the spec by construction (apart from the two planted faults). Realism was raised on 18 Dec (lighting, shadows, fabric weave, stitching, folds) but they are still procedural blocks; photographic realism needs real CLO / Blender garments.',
+    'The demo garments were built by a script from the spec sheets, so their 3D values match the spec by construction (apart from the two planted faults). Realism was raised twice on 18 Dec (torso-true shapes, baked ambient occlusion, real-scale knit and twill normal maps, colour-true tone mapping, stitching, folds), but they are still script-built garments: true photographic realism needs a 3D artist’s CLO / Browzwear garment simulated on an avatar, with scanned fabric (U3M/AXF) textures. The viewer already displays those.',
     'The buyer review link has no expiry by default; expiry exists in the database but has no button yet.',
 ]))
 
@@ -103,7 +103,7 @@ st.append(table([
     ['Sample-Room-Status.pdf', 'This document'],
     ['sample-room-code.zip', 'Everything below in one download'],
     ['code/src/', 'React app: viewer/ (Three.js), ui/, screens/, lib/ (workflow, spec, glb, notify), data/ (store, seed)'],
-    ['code/public/models/', 'Demo models: tee-v1, tee-v2, trousers-v1, trousers-v2 (.glb, 135\u2013169 KB)'],
+    ['code/public/models/', 'Demo models: tee-v1, tee-v2, trousers-v1, trousers-v2 (.glb, 224\u2013225 KB)'],
     ['code/supabase/', 'migrations/001_schema.sql, seed.sql, functions/notify'],
     ['code/tests/', 'Unit tests, e2e.browser.mjs, db/workflow_check.sql'],
     ['code/scripts/', 'make-garments.mjs (demo models), make-posters.mjs, build-seed-sql.mjs, build_pdf.py, build_status_pdf.py'],

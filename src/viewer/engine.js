@@ -12,7 +12,9 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { fabricTexture } from './fabrics.js';
+import { fabricMaps } from './fabrics.js';
+
+const _Y = new THREE.Vector3(0, 1, 0);
 
 export class GarmentViewer {
   constructor(host, { onPick, onProgress } = {}) {
@@ -29,8 +31,8 @@ export class GarmentViewer {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.9;
+    r.toneMapping = THREE.NeutralToneMapping; // Khronos PBR Neutral: keeps colourway colours true
+    r.toneMappingExposure = 1.0;
     host.appendChild(r.domElement);
     r.domElement.className = 'gv-canvas';
 
@@ -49,7 +51,7 @@ export class GarmentViewer {
     pm.dispose();
     this.scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8a8378, 0.12));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
     const key = (this.key = new THREE.DirectionalLight(0xfff1de, 2.8));
     key.position.set(-1.4, 2.2, 2.0);
     key.castShadow = true;
@@ -59,7 +61,10 @@ export class GarmentViewer {
     key.shadow.bias = -0.0006; key.shadow.normalBias = 0.007; key.shadow.radius = 5;
     this.scene.add(key, key.target);
     const rim = new THREE.DirectionalLight(0xdfe8ff, 1.3); rim.position.set(1.8, 1.2, -2.0); this.scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.18); fill.position.set(1.5, 0.2, 2.0); this.scene.add(fill);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(1.5, 0.2, 2.0); this.scene.add(fill);
+    // The studio turns with the camera, like a product on a turntable: whichever side the
+    // buyer looks at is lit the way a photographer would light it.
+    this._rig = [[key, key.position.clone()], [rim, rim.position.clone()], [fill, fill.position.clone()]];
 
     this.root = new THREE.Group();
     this.scene.add(this.root);
@@ -99,6 +104,9 @@ export class GarmentViewer {
     const moved = this.controls.update();
     if (!this._dirty && !moved) return;   // render on demand: idle viewer costs nothing
     this._dirty = false;
+    const t = this.controls.target, c = this.camera.position;
+    const az = Math.atan2(c.x - t.x, c.z - t.z);
+    for (const [light, p0] of this._rig) { light.position.copy(p0).applyAxisAngle(_Y, az); light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     this.renderer.render(this.scene, this.camera);
     this._placeOverlay();
   }
@@ -167,23 +175,28 @@ export class GarmentViewer {
 
   applyLook() {
     if (!this.meshes) return;
-    const tex = fabricTexture(this.fabricKind);
-    const bandTex = fabricTexture(this.fabricKind === 'twill' ? 'twill' : 'rib');
+    const maps = fabricMaps(this.fabricKind);
+    const bandMaps = fabricMaps(this.fabricKind === 'twill' ? 'twill' : 'rib');
     for (const m of this.meshes) {
       const role = m.userData.role;
       if (role === 'trim') continue;
       if (role === 'thread') {
         const tm = m.userData.thread || (m.userData.thread = new THREE.MeshPhysicalMaterial({ roughness: 0.55, sheen: 1, sheenRoughness: 0.3 }));
-        tm.color.set(this.color).lerp(new THREE.Color('#ffffff'), 0.18);
+        tm.color.set(this.color).lerp(new THREE.Color('#ffffff'), 0.12);
         tm.sheenColor.set('#ffffff'); m.material = tm; m.castShadow = false;
         continue;
       }
       const mat = m.userData.cloth || (m.userData.cloth = clothMaterial());
       mat.color.set(this.color);
-      mat.sheenColor.set(this.color).lerp(new THREE.Color('#ffffff'), 0.45);
-      mat.map = role === 'band' ? bandTex : tex;
-      mat.userData.uScale.value = role === 'band' ? 22 : this.fabricKind === 'twill' ? 26 : 18;
-      mat.userData.uBump.value = this.fabricKind === 'twill' ? 3.2 : 2.2;
+      // cotton sheen: a soft, slightly lighter halo at grazing angles
+      mat.sheenColor.set(this.color).lerp(new THREE.Color('#ffffff'), 0.3).multiplyScalar(0.8);
+      const mp = role === 'band' ? bandMaps : maps;
+      mat.map = mp.map;
+      mat.userData.uNormal.value = mp.normal;
+      mat.userData.uHasAO.value = m.geometry.attributes._ao ? 1 : 0;
+      // tile sizes: jersey 48 wales per 4.2 cm (about 11 per cm, a 28-gauge knit), twill 40 wales per 3.8 cm
+      mat.userData.uScale.value = role === 'band' ? 22 : this.fabricKind === 'twill' ? 26 : 24;
+      mat.userData.uBump.value = this.fabricKind === 'twill' ? 2.0 : 1.8;
       mat.needsUpdate = true;
       m.material = mat;
     }
@@ -334,48 +347,63 @@ export class GarmentViewer {
 // Cloth: physical material with sheen; fabric texture projected from three sides
 // (triplanar) so any model works, with or without UVs. Inside of the garment is darker.
 function clothMaterial() {
-  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.9, metalness: 0, sheen: 1, sheenRoughness: 0.4, side: THREE.DoubleSide, envMapIntensity: 0.9 });
-  mat.userData.uScale = { value: 18 };
-  mat.userData.uBump = { value: 2.2 };
+  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.88, metalness: 0, sheen: 1, sheenRoughness: 0.5, side: THREE.DoubleSide, envMapIntensity: 1 });
+  mat.userData.uScale = { value: 20 };
+  mat.userData.uBump = { value: 1 };
+  mat.userData.uNormal = { value: null };
+  mat.userData.uHasAO = { value: 0 };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTexScale = mat.userData.uScale;
     sh.uniforms.uBump = mat.userData.uBump;
+    sh.uniforms.uWeave = mat.userData.uNormal;
+    sh.uniforms.uHasAO = mat.userData.uHasAO;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTriPos = position;\nvTriN = normal;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 _ao;\nvarying vec2 vAO;\nvarying vec3 vTriPos;\nvarying vec3 vTriN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTriPos = position;\nvTriN = normal;\nvAO = _ao;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vTriPos;
 varying vec3 vTriN;
+varying vec2 vAO;
 uniform float uTexScale;
 uniform float uBump;
-float srH = 0.5;
-vec3 srPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
-  vec3 vSigmaX = normalize(dFdx(surf_pos.xyz));
-  vec3 vSigmaY = normalize(dFdy(surf_pos.xyz));
-  vec3 R1 = cross(vSigmaY, surf_norm);
-  vec3 R2 = cross(surf_norm, vSigmaX);
-  float fDet = dot(vSigmaX, R1) * faceDirection;
-  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
-  return normalize(abs(fDet) * surf_norm - vGrad);
-}`)
+uniform float uHasAO;
+uniform sampler2D uWeave;
+float srAO = 1.0;
+vec3 srW;
+vec2 srUX; vec2 srUY; vec2 srUZ;`)
       .replace('#include <map_fragment>', `
+  // triplanar projection in model space (metres): the weave keeps its real size on every panel
+  srW = pow(abs(normalize(vTriN)), vec3(6.0)); srW /= (srW.x + srW.y + srW.z);
+  srUX = vTriPos.zy * uTexScale; srUY = vTriPos.xz * uTexScale; srUZ = vTriPos.xy * uTexScale;
 #ifdef USE_MAP
-  vec3 tw = pow(abs(normalize(vTriN)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
-  vec4 tex = texture2D(map, vTriPos.zy * uTexScale) * tw.x
-           + texture2D(map, vTriPos.xz * uTexScale) * tw.y
-           + texture2D(map, vTriPos.xy * uTexScale) * tw.z;
-  srH = dot(tex.rgb, vec3(0.3333));
+  vec4 tex = texture2D(map, srUX) * srW.x + texture2D(map, srUY) * srW.y + texture2D(map, srUZ) * srW.z;
   // large-scale dye / pile variation so flat areas are not perfectly uniform
   float lowv = 0.5 + 0.5 * sin(vTriPos.x * 31.0 + sin(vTriPos.y * 23.0) * 2.0) * sin(vTriPos.z * 27.0 + vTriPos.y * 9.0);
-  diffuseColor.rgb *= mix(0.93, 1.04, lowv);
-  diffuseColor *= vec4(mix(vec3(1.0), tex.rgb, 0.85), 1.0);
+  diffuseColor.rgb *= mix(0.96, 1.03, lowv) * tex.rgb;
 #endif
-  if (!gl_FrontFacing) diffuseColor.rgb *= 0.5;`)
+  // baked ambient occlusion: outside of the cloth or inside, whichever face we see
+  srAO = uHasAO > 0.5 ? (gl_FrontFacing ? vAO.x : vAO.y) : 1.0;
+  if (!gl_FrontFacing) diffuseColor.rgb *= 0.72;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-#ifdef USE_MAP
-  normal = srPerturb(-vViewPosition, normal, vec2(dFdx(srH), dFdy(srH)) * uBump, faceDirection);
-#endif`);
+  {
+    // triplanar normal map, "whiteout" blend onto the model-space surface normal
+    vec3 n0 = normalize(vTriN) * faceDirection;
+    vec3 tX = texture2D(uWeave, srUX).xyz * 2.0 - 1.0;
+    vec3 tY = texture2D(uWeave, srUY).xyz * 2.0 - 1.0;
+    vec3 tZ = texture2D(uWeave, srUZ).xyz * 2.0 - 1.0;
+    tX.xy *= uBump; tY.xy *= uBump; tZ.xy *= uBump;
+    tX = vec3(tX.xy + n0.zy, abs(tX.z) * n0.x);
+    tY = vec3(tY.xy + n0.xz, abs(tY.z) * n0.y);
+    tZ = vec3(tZ.xy + n0.xy, abs(tZ.z) * n0.z);
+    vec3 nm = normalize(tX.zyx * srW.x + tY.xzy * srW.y + tZ.xyz * srW.z);
+    normal = normalize((viewMatrix * vec4(nm, 0.0)).xyz);
+  }`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  reflectedLight.indirectDiffuse *= srAO;
+  reflectedLight.indirectSpecular *= srAO * srAO;
+  reflectedLight.directDiffuse *= mix(1.0, srAO, 0.6);
+  reflectedLight.directSpecular *= srAO;`);
   };
   return mat;
 }
