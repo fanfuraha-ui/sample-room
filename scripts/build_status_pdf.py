@@ -27,10 +27,10 @@ st.append(table([
     ['MVP app (all core features)', '<b>Built and tested</b> in demo mode: runs fully in the browser with the two demo garments.'],
     ['Backend design (Supabase)', '<b>Written and tested</b> on Postgres 16: schema, security rules, buyer-link functions, storage limits, notify function.'],
     ['App connected to Supabase', '<b>Not yet.</b> The app talks to a browser-only data layer; the Supabase adapter is the next build step.'],
-    ['Live website', f'<b>Not yet.</b> Waiting for the public repository <font face="Mono">{REPO}</font> (see step 1 below).'],
+    ['Live website', f'<b>Live</b> at {LIVE} since 18 Dec 2026. Every push to main is tested, built and published automatically.'],
     ['Real email / WhatsApp sending', '<b>Not yet.</b> Code is written; needs Resend and Meta accounts and an approved WhatsApp template.'],
     ['Pilot with an exporter and buyer', '<b>Not started.</b> 30-day plan is in the MVP report, section 9.'],
-], [52 * mm, 122 * mm], ok=(1, 2), hl=(3, 4, 5)))
+], [52 * mm, 122 * mm], ok=(1, 2, 4), hl=(3, 5)))
 st.append(analogy('The garment is cut, sewn and passed QC on the factory floor (the app works and is tested), but it has not been packed and shipped (deployed and connected to the shared database). Until then each person sees their own copy, like a sample that never left the sample room.'))
 
 st.append(P('Your seven deliverables', 'h1'))
@@ -61,7 +61,7 @@ st.append(P('What remains to call it complete', 'h1'))
 st.append(P('In order. \u201cYou\u201d means a click or account only you can do; everything else I can do once the step before is in place.'))
 st.append(table([
     ['#', 'Step', 'Who', 'Effort', 'Why it matters'],
-    ['1', f'Create the public GitHub repo <font face="Mono">{REPO}</font> (empty, no README). Then I push the code; then Settings \u2192 Pages \u2192 Source: GitHub Actions.', 'You (2 clicks), then me', '15 min', f'Gives the live link {LIVE} and the demo review links that open on any phone.'],
+    ['1', f'<b>Done 18 Dec.</b> Public repo <font face="Mono">{REPO}</font> created, code pushed, GitHub Pages switched on.', 'You + me', 'done', f'Live at {LIVE}; demo review links open on any phone.'],
     ['2', 'Create a Supabase project (free tier); share the URL and anon key. Run the two SQL files; upload the 4 models; set the notify webhook.', 'You (account), me (setup)', '1 h', 'Shared data: a buyer\u2019s comment on a phone shows up on the factory laptop.'],
     ['3', 'Supabase data adapter in the app (src/data/remote.js) + staff sign-in by email link; buyer page calls review_* functions; uploads to Storage.', 'Me', '3\u20134 days', 'Turns the demo into a multi-user product. The data layer was built as a swap-in point for this.'],
     ['4', 'Private model files: short-lived signed URLs for the buyer (small edge function), revoke / expiry buttons in the UI.', 'Me', '1 day', 'Stops a forwarded file URL from outliving the review link.'],
@@ -80,7 +80,7 @@ st.extend(bullets([
 ]))
 st.append(P('Known limits of this build', 'h2'))
 st.extend(bullets([
-    'Demo data lives in each browser: two people on two devices do not see each other\u2019s changes until step 3.',
+    'Demo data lives in each browser: two people on two devices (even on the live site) do not see each other\u2019s changes until step 3.',
     'Times in demo mode come from the browser clock; in Supabase they come from the server (that is the audit-grade one).',
     'The demo garments were built by a script from the spec sheets, so their 3D values match the spec by construction (apart from the two planted faults).',
     'The buyer review link has no expiry by default; expiry exists in the database but has no button yet.',
@@ -90,10 +90,10 @@ st.append(PageBreak())
 st.append(P('Links', 'h1'))
 st.append(table([
     ['What', 'Link', 'State'],
-    ['Live app', LIVE, 'After step 1'],
-    ['Buyer demo: tee (approve here)', LIVE + '#/r/demo-tee', 'After step 1'],
-    ['Buyer demo: chino (inseam short)', LIVE + '#/r/demo-chino', 'After step 1'],
-    ['Repository', 'https://github.com/' + REPO, 'You create it (public)'],
+    ['Live app', LIVE, 'Live'],
+    ['Buyer demo: tee (approve here)', LIVE + '#/r/demo-tee', 'Live'],
+    ['Buyer demo: chino (inseam short)', LIVE + '#/r/demo-chino', 'Live'],
+    ['Repository', 'https://github.com/' + REPO, 'Public, auto-deploys'],
     ['Run locally now', '<font face="Mono">npm install &amp;&amp; npm run dev</font> \u2192 http://localhost:5173', 'Works today'],
 ], [46 * mm, 92 * mm, 36 * mm]))
 st.append(P('Files (project folder 3d-sample-room/)', 'h1'))

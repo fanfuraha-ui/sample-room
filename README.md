@@ -60,6 +60,8 @@ Database checks: `cd tests/db && psql -f 00_supabase_stub.sql -f ../../supabase/
 
 `.github/workflows/pages.yml` runs the tests, builds and publishes `dist/` on every push to `main` (repo Settings → Pages → Source: GitHub Actions, once).
 
+Live: https://fanfuraha-ui.github.io/sample-room/ · buyer demos: [#/r/demo-tee](https://fanfuraha-ui.github.io/sample-room/#/r/demo-tee), [#/r/demo-chino](https://fanfuraha-ui.github.io/sample-room/#/r/demo-chino)
+
 ## Model rules for 3D artists
 
 GLB, metres, Y up, front facing +Z. Main fabric material named `fabric` (recoloured per colourway), trims named `trim_…` (kept as is). Under 3 MB and 60k triangles; hard limits 15 MB and 200k. Compress with `npx gltfpack -i in.glb -o out.glb -cc`.
