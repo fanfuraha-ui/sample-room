@@ -1,0 +1,20 @@
+// Hand-drawn-ish line icons, 1.6px stroke, no icon font download.
+const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' };
+const I = (d, s = 16) => (props) => <svg width={props.size || s} height={props.size || s} viewBox="0 0 24 24" {...P} {...props}>{d}</svg>;
+export const Hanger = I(<><path d="M12 7.5a2 2 0 1 1 2-2" /><path d="M12 7.5v1.2L3 15.2c-.9.6-.5 2 .6 2h16.8c1.1 0 1.5-1.4.6-2L12 8.7" /></>, 22);
+export const Pin = I(<><path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z" /><circle cx="12" cy="11" r="2.2" /></>);
+export const Ruler = I(<><rect x="2.5" y="8" width="19" height="8" rx="1" /><path d="M6 8v3M9 8v2M12 8v3M15 8v2M18 8v3" /></>);
+export const Link = I(<><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>);
+export const Send = I(<><path d="M21 3 10 14" /><path d="M21 3l-7 18-4-7-7-4z" /></>);
+export const Check = I(<path d="M4 12.5l5 5L20 6.5" />);
+export const X = I(<path d="M6 6l12 12M18 6 6 18" />);
+export const Upload = I(<><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></>);
+export const Plus = I(<path d="M12 5v14M5 12h14" />);
+export const Back = I(<path d="M15 5l-7 7 7 7" />);
+export const Eye = I(<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>);
+export const Whats = I(<><path d="M4 20l1.3-4A8 8 0 1 1 8.5 19z" /><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2z" /></>);
+export const Mail = I(<><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M3.5 6l8.5 7 8.5-7" /></>);
+export const Box = I(<><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9z" /><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9" /></>);
+export const Doc = I(<><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>);
+export const Rotate = I(<><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v4.5h-4.5" /></>);
+export const Stamp = I(<><path d="M9 3h6v5l3 3v3H6v-3l3-3z" /><path d="M5 18h14v3H5z" /></>);

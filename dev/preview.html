@@ -1,0 +1,13 @@
+<!doctype html><html><body style="margin:0;background:transparent">
+<div id="v" style="width:100vw;height:100vh;position:relative"></div>
+<script type="module">
+import { GarmentViewer } from '../src/viewer/engine.js';
+const q = new URLSearchParams(location.search);
+const v = new GarmentViewer(document.getElementById('v'));
+window.v = v;
+await v.load('/models/' + (q.get('m') || 'tee-v1') + '.glb');
+v.setLook({ color: q.get('c') || '#a9aaa8', fabric: q.get('f') || 'jersey' });
+if (q.get('view')) v.frame(q.get('view'));
+if (q.get('z')) { v.camera.position.lerp(v.controls.target, +q.get('z')); v.controls.update(); }
+window.ready = true;
+</script></body></html>
